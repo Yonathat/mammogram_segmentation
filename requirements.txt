@@ -21,6 +21,14 @@ tqdm>=4.65
 # Dataset download
 kagglehub>=0.2
 
+# Gradio app
+gradio>=4.0
+# Dicom files
+pydicom>=2.4
+pylibjpeg>=2.0
+# decoders for compressed DICOM (JPEG lossless, ...)
+pylibjpeg-libjpeg>=2.0
+
 # Notebook
 jupyter
 ipykernel

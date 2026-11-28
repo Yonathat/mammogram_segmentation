@@ -25,7 +25,8 @@ cbis-ddsm-mobile/
 ├── requirements.txt
 ├── .gitignore
 ├── finetuning_cbis_ddsm.ipynb   # data, training and evaluation (main file)
-├── predict.py                   # optional: inference script
+├── app.py                       # entry point of the Gradio app (only launches the UI)
+├── mammo_app/                   # app modules (see "Gradio app" below)
 ├── data/                        # NOT tracked (Kaggle download, patches, checkpoints)
 └── models/
     ├── mobilenetv3_cls_head_only.pt   # classifier, Strategy 1 (+ decision threshold)
@@ -50,6 +51,50 @@ either `~/.kaggle/kaggle.json` or the `KAGGLE_USERNAME` and `KAGGLE_KEY` environ
 1. Open `finetuning_cbis_ddsm.ipynb` and run all cells in order. All hyperparameters live in the `CFG` cell.
 2. Patch generation for segmentation takes a few minutes and is resumable.
 3. Both strategies are trained and compared inside the notebook. Final weights of every model are saved to `models/`. The last section of the notebook shows how to load them and run inference.
+
+## Gradio app
+
+Graphical interface to analyze mammograms with the trained models. It accepts **DICOM** (read with `pydicom`),
+**JPEG** and **PNG** files, and lets you choose the classification and the segmentation model independently
+(the dropdowns list every checkpoint found in `models/`).
+
+```bash
+python app.py                 # http://127.0.0.1:7860
+python app.py --share         # temporary public link
+python app.py --models-dir /path/to/models
+```
+
+**Input types**
+- **Full mammogram:** the segmenter slides over the image at the training scale (a 1024 px window is resized to 256 px,
+  overlapping tiles are averaged). Each connected region of the mask is cropped from the original image and
+  classified by the MobileNetV3 model.
+- **Lesion crop / patch:** the uploaded image is classified as a single lesion crop and segmented as a single patch.
+
+**Modules** (`app.py` contains no logic; every module has one responsibility)
+
+| Module | Responsibility |
+|---|---|
+| `mammo_app/config.py` | Paths, constants and colors. Must match the notebook (sizes, normalization, architectures). |
+| `mammo_app/dicom_io.py` | Reads DICOM / JPEG / PNG into an 8-bit grayscale image (modality LUT, MONOCHROME1 inversion, multi-frame). Exposes only technical metadata, no patient identifiers. |
+| `mammo_app/model_registry.py` | Finds the checkpoints in `models/`, loads them on demand and caches them. |
+| `mammo_app/preprocessing.py` | Padding, resizing and normalization identical to the notebook. |
+| `mammo_app/inference.py` | Tiling, post-processing (threshold + minimum component size), region extraction and classification. |
+| `mammo_app/visualization.py` | Overlay, boxes and probability heatmap. |
+| `mammo_app/pipeline.py` | Orchestrates a whole analysis and returns images, table and summary. |
+| `mammo_app/ui.py` | Gradio layout and event wiring only. |
+
+**Adding a model:** train it in the notebook (it saves `mobilenetv3_cls_<tag>.pt` or `mobileunet_seg_<tag>.pt`) and
+press *Refresh model list* in the app.
+
+**Caveats**
+- The app inherits the limitations of the models (see *Limitations*): lesion candidates come from the segmenter, so
+  a missed lesion is never classified.
+- The 1024 px tile size matches the resolution of CBIS-DDSM. Images with a different resolution or pixel spacing may
+  need another value in *Advanced > Tile size*.
+- DICOM to 8-bit conversion (min-max with the top 0.01% clipped) may differ slightly from the one used to create the
+  Kaggle JPEGs used for training. Compare DICOM vs. JPEG results on the same case before trusting small differences.
+- Some DICOM files use compressed transfer syntaxes. `pylibjpeg` is included in `requirements.txt`; if a file still fails
+  to decode, try `pip install python-gdcm`.
 
 ## Method
 
